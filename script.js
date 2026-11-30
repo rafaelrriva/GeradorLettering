@@ -32,6 +32,7 @@ const DEFAULTS = {
      Sempre exibido como "CRM-UF: NÚMERO" (ver crmText). Fica entre nome e descrição por pedido do usuário. */
   crmShow:true,                          // botão Ocultar/Mostrar CRM; oculto, a caixa se reajusta sem o espaço dele
   crmUF:"RJ", crmNum:"123456",           // estado (lista das 27 UFs) e número; colar o CRM preenche os dois sozinho
+  rqeNum:"",                             // RQE opcional; vazio = não aparece. Exibido como " | RQE: 3.545" logo após o CRM
   crmPos:"above",                        // "above" = acima da descrição | "below" = abaixo | "side" = na mesma linha do nome
   cSize:50, cWeight:700,                 // valores definidos pelo usuário
   cColor:"#563f99",                      // cor primária da marca (troca junto com o botão de Identidade)
@@ -118,7 +119,16 @@ const STORE_KEY = "gerador-lettering-v4";
 const UFS = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
 /* Texto final do CRM: sempre "CRM-UF: NÚMERO" em maiúsculas. Vazio se o CRM estiver oculto ou sem número
    (assim a caixa encolhe sozinha). O replace remove um "CRM" que alguém tenha digitado dentro do número. */
-const crmText = () => (S.crmShow && String(S.crmNum).trim()) ? `CRM-${S.crmUF}: ${String(S.crmNum).trim().replace(/^crm[\s-]*[a-z]{0,2}[:\s]*/i,"").toLocaleUpperCase("pt-BR")}` : "";
+/* RQE: só dígitos, agrupados de 3 em 3 com ponto a partir da direita (3545 → 3.545, 123456 → 123.456). */
+const fmtRQE = v => String(v||"").replace(/\D/g,"").replace(/^0+(?=\d)/,"").replace(/\B(?=(\d{3})+(?!\d))/g,".");
+/* Linha do CRM: "CRM-UF: NÚMERO" e, se houver RQE, " | RQE: 3.545". Se só houver RQE, mostra "RQE: 3.545". */
+const crmText = () => {
+  if (!S.crmShow) return "";
+  const num = String(S.crmNum).trim().replace(/^crm[\s-]*[a-z]{0,2}[:\s]*/i,"").toLocaleUpperCase("pt-BR");
+  const crm = num ? `CRM-${S.crmUF}: ${num}` : "";
+  const rqe = fmtRQE(S.rqeNum) ? `RQE: ${fmtRQE(S.rqeNum)}` : "";
+  return [crm, rqe].filter(Boolean).join(" | ");
+};
 /* formatação automática: nome em Título, descrição em frase */
 /* Partículas de nomes em português que ficam minúsculas no formato Título ("Maria da Silva"). */
 const PARTICLES = new Set("da de do das dos e di du del della van von".split(" "));
@@ -161,7 +171,7 @@ function syncDisabled(){ if ($("scaleVal")) $("scaleVal").textContent = Math.rou
   const lower=S.pos!=="center"; $("margin").disabled=!lower && !(S.dotsOn && S.dotsAnchor==="screen");
   $("cSide").disabled = S.crmPos!=="side"; $("cGap").disabled = S.crmPos==="side";
   const hb=$("crmToggle"); hb.setAttribute("aria-pressed", S.crmShow?"false":"true"); hb.textContent = S.crmShow ? "Ocultar CRM" : "Mostrar CRM";
-  $("crmUF").disabled = $("crmNum").disabled = !S.crmShow;
+  $("crmUF").disabled = $("crmNum").disabled = $("rqeNum").disabled = !S.crmShow;
   document.querySelectorAll("[data-dots]").forEach(el=>el.disabled=!S.dotsOn);
   // campos de cada estilo: só os do estilo escolhido ficam ativos
   const ring = S.dotsStyle==="ring";
@@ -196,10 +206,18 @@ function parseCRM(raw){
   return { uf, num: nm };
 }
 /* Ao colar (ou sair do campo), preenche UF e número já limpos. Sem UF no texto, mantém o estado escolhido. */
-function applyCRM(raw){ const r = parseCRM(raw); if (r.uf) { S.crmUF = r.uf; $("crmUF").value = r.uf; }
+function applyCRM(raw){
+  // se o texto colado já trouxer o RQE ("CRM/SP 123456 RQE 3545"), separa e preenche o campo RQE também
+  const m = String(raw).match(/R\.?\s*Q\.?\s*E\.?[^\d]*([\d.\s]+)/i);
+  if (m) { raw = String(raw).slice(0, m.index); S.rqeNum = fmtRQE(m[1]); $("rqeNum").value = S.rqeNum; }
+  const r = parseCRM(raw); if (r.uf) { S.crmUF = r.uf; $("crmUF").value = r.uf; }
   S.crmNum = r.num; $("crmNum").value = r.num; crmPrev(); save(); requestFonts().then(draw); }
 $("crmNum").addEventListener("paste", e => { const t = (e.clipboardData||window.clipboardData)?.getData("text"); if (!t) return; e.preventDefault(); applyCRM(t); });
 $("crmNum").addEventListener("change", e => applyCRM(e.target.value));
+/* RQE: ao colar ou sair do campo, fica só o número já com os pontos */
+function applyRQE(raw){ S.rqeNum = fmtRQE(raw); $("rqeNum").value = S.rqeNum; save(); requestFonts().then(draw); }
+$("rqeNum").addEventListener("paste", e => { const t = (e.clipboardData||window.clipboardData)?.getData("text"); if (!t) return; e.preventDefault(); applyRQE(t); });
+$("rqeNum").addEventListener("change", e => applyRQE(e.target.value));
 $("fontSel").addEventListener("change", e => { S.font=e.target.value; save(); requestFonts().then(draw); });
 $("fontFile").addEventListener("change", async e => {
   const f=e.target.files[0]; if(!f) return;
