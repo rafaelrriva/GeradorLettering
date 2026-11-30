@@ -171,7 +171,7 @@ function syncDisabled(){ if ($("scaleVal")) $("scaleVal").textContent = Math.rou
   const lower=S.pos!=="center"; $("margin").disabled=!lower && !(S.dotsOn && S.dotsAnchor==="screen");
   $("cSide").disabled = S.crmPos!=="side"; $("cGap").disabled = S.crmPos==="side";
   const hb=$("crmToggle"); hb.setAttribute("aria-pressed", S.crmShow?"false":"true"); hb.textContent = S.crmShow ? "Ocultar CRM" : "Mostrar CRM";
-  $("crmUF").disabled = $("crmNum").disabled = $("rqeNum").disabled = !S.crmShow;
+  $("crmUF").disabled = $("crmNum").disabled = !S.crmShow; if ($("rqeNum")) $("rqeNum").disabled = !S.crmShow;
   document.querySelectorAll("[data-dots]").forEach(el=>el.disabled=!S.dotsOn);
   // campos de cada estilo: só os do estilo escolhido ficam ativos
   const ring = S.dotsStyle==="ring";
@@ -209,15 +209,18 @@ function parseCRM(raw){
 function applyCRM(raw){
   // se o texto colado já trouxer o RQE ("CRM/SP 123456 RQE 3545"), separa e preenche o campo RQE também
   const m = String(raw).match(/R\.?\s*Q\.?\s*E\.?[^\d]*([\d.\s]+)/i);
-  if (m) { raw = String(raw).slice(0, m.index); S.rqeNum = fmtRQE(m[1]); $("rqeNum").value = S.rqeNum; }
+  if (m) { raw = String(raw).slice(0, m.index); S.rqeNum = fmtRQE(m[1]); if ($("rqeNum")) $("rqeNum").value = S.rqeNum; }
   const r = parseCRM(raw); if (r.uf) { S.crmUF = r.uf; $("crmUF").value = r.uf; }
   S.crmNum = r.num; $("crmNum").value = r.num; crmPrev(); save(); requestFonts().then(draw); }
 $("crmNum").addEventListener("paste", e => { const t = (e.clipboardData||window.clipboardData)?.getData("text"); if (!t) return; e.preventDefault(); applyCRM(t); });
 $("crmNum").addEventListener("change", e => applyCRM(e.target.value));
 /* RQE: ao colar ou sair do campo, fica só o número já com os pontos */
 function applyRQE(raw){ S.rqeNum = fmtRQE(raw); $("rqeNum").value = S.rqeNum; save(); requestFonts().then(draw); }
+// proteção: se o index.html for de uma versão sem o campo RQE, o resto do gerador continua funcionando
+if ($("rqeNum")) {
 $("rqeNum").addEventListener("paste", e => { const t = (e.clipboardData||window.clipboardData)?.getData("text"); if (!t) return; e.preventDefault(); applyRQE(t); });
 $("rqeNum").addEventListener("change", e => applyRQE(e.target.value));
+}
 $("fontSel").addEventListener("change", e => { S.font=e.target.value; save(); requestFonts().then(draw); });
 $("fontFile").addEventListener("change", async e => {
   const f=e.target.files[0]; if(!f) return;
