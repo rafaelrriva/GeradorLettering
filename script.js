@@ -32,7 +32,9 @@ const DEFAULTS = {
      Sempre exibido como "CRM-UF: NÚMERO" (ver crmText). Fica entre nome e descrição por pedido do usuário. */
   crmShow:true,                          // botão Ocultar/Mostrar CRM; oculto, a caixa se reajusta sem o espaço dele
   crmUF:"RJ", crmNum:"123456",           // estado (lista das 27 UFs) e número; colar o CRM preenche os dois sozinho
-  rqeNum:"",                             // RQE opcional; vazio = não aparece. Exibido como " | RQE: 3.545" logo após o CRM
+  rqes:[{esp:"", num:""}],               // lista de RQEs (opcional). Cada um tem especialidade + número; botão "+ Adicionar RQE" cria mais.
+                                         // 1 RQE sem especialidade → mesma linha do CRM: "CRM-UF: 123 | RQE: 3545"
+                                         // com especialidade ou mais de um → uma linha por RQE abaixo do CRM: "Cardiologia – RQE 12345"
   crmPos:"above",                        // "above" = acima da descrição | "below" = abaixo | "side" = na mesma linha do nome
   cSize:50, cWeight:700,                 // valores definidos pelo usuário
   cColor:"#563f99",                      // cor primária da marca (troca junto com o botão de Identidade)
@@ -119,15 +121,26 @@ const STORE_KEY = "gerador-lettering-v4";
 const UFS = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
 /* Texto final do CRM: sempre "CRM-UF: NÚMERO" em maiúsculas. Vazio se o CRM estiver oculto ou sem número
    (assim a caixa encolhe sozinha). O replace remove um "CRM" que alguém tenha digitado dentro do número. */
-/* RQE: só dígitos, agrupados de 3 em 3 com ponto a partir da direita (3545 → 3.545, 123456 → 123.456). */
-const fmtRQE = v => String(v||"").replace(/\D/g,"").replace(/^0+(?=\d)/,"").replace(/\B(?=(\d{3})+(?!\d))/g,".");
-/* Linha do CRM: "CRM-UF: NÚMERO" e, se houver RQE, " | RQE: 3.545". Se só houver RQE, mostra "RQE: 3.545". */
+/* RQE: número contínuo, só dígitos, sem pontos ("3.545" → "3545", "RQE nº 12.345" → "12345"). */
+const fmtRQE = v => String(v||"").replace(/\D/g,"").replace(/^0+(?=\d)/,"");
+/* RQEs preenchidos (ignora linhas sem número). */
+const rqeList = () => (Array.isArray(S.rqes) ? S.rqes : []).map(r => ({ esp: String(r.esp||"").trim(), num: fmtRQE(r.num) })).filter(r => r.num);
+/* Bloco do CRM:
+   - só CRM: "CRM-UF: NÚMERO"
+   - CRM + 1 RQE sem especialidade: "CRM-UF: NÚMERO | RQE: 3545" (uma linha, como antes)
+   - com especialidade ou vários RQEs: CRM na 1ª linha e cada RQE numa linha própria:
+       CRM-SP: 00000
+       Cardiologia – RQE 12345
+       Ecocardiografia – RQE 67890
+   As linhas são separadas por "\n" e o layout desenha cada uma com o estilo do CRM. */
 const crmText = () => {
   if (!S.crmShow) return "";
   const num = String(S.crmNum).trim().replace(/^crm[\s-]*[a-z]{0,2}[:\s]*/i,"").toLocaleUpperCase("pt-BR");
   const crm = num ? `CRM-${S.crmUF}: ${num}` : "";
-  const rqe = fmtRQE(S.rqeNum) ? `RQE: ${fmtRQE(S.rqeNum)}` : "";
-  return [crm, rqe].filter(Boolean).join(" | ");
+  const rq = rqeList();
+  if (rq.length === 1 && !rq[0].esp) return [crm, `RQE: ${rq[0].num}`].filter(Boolean).join(" | ");
+  const linhas = rq.map(r => r.esp ? `${r.esp} – RQE ${r.num}` : `RQE: ${r.num}`);
+  return [crm, ...linhas].filter(Boolean).join("\n");
 };
 /* formatação automática: nome em Título, descrição em frase */
 /* Partículas de nomes em português que ficam minúsculas no formato Título ("Maria da Silva"). */
@@ -158,7 +171,15 @@ for (const id of ["tWeight","dWeight","cWeight"]) $(id).innerHTML = WEIGHTS.map(
 const NUM = new Set(["tSize","tWeight","tLH","tTrack","dSize","dWeight","dLH","dTrack","gap","boxAlpha","boxW","maxW","padX","padTop","padBot","radius","offX","offY","margin","scale","dur","boxStart","boxDur","tStart","tSpread","dStart","dSpread","charDur","tDx","dDx","exitDur","fps","cSize","cWeight","cTrack","cGap","cSide","cStart","cSpread","cDx","dotsCount","dotsMax","dotsMin","dotsR","dotsA0","dotsA1","dotsOffX","dotsOffY","dotsStart","dotsStagger","dotsDur","ringSize","ringWidth","ringDur"]);
 const KEYS = Object.keys(DEFAULTS);
 /* Copia o estado S para os campos da tela. */
+/* Garante que S.rqes é uma lista própria (não compartilhada com DEFAULTS) e converte o campo antigo de RQE único. */
+function normRQE(){
+  if (!Array.isArray(S.rqes)) S.rqes = [];
+  S.rqes = S.rqes.map(r => ({ esp: String(r.esp||""), num: String(r.num||"") }));
+  if (S.rqeNum) { if (!S.rqes.some(r => r.num)) S.rqes = [{ esp:"", num: String(S.rqeNum) }]; delete S.rqeNum; }
+  if (!S.rqes.length) S.rqes = [{esp:"", num:""}];
+}
 function toUI(){
+  normRQE(); if (typeof renderRQEs === "function" && $("rqeList")) setTimeout(renderRQEs);
   for (const k of KEYS){ const el=$(k); if(!el) continue;
     if (el.type==="checkbox") el.checked=!!S[k]; else el.value=S[k]; }
   setTimeout(crmPrev);
@@ -171,7 +192,7 @@ function syncDisabled(){ if ($("scaleVal")) $("scaleVal").textContent = Math.rou
   const lower=S.pos!=="center"; $("margin").disabled=!lower && !(S.dotsOn && S.dotsAnchor==="screen");
   $("cSide").disabled = S.crmPos!=="side"; $("cGap").disabled = S.crmPos==="side";
   const hb=$("crmToggle"); hb.setAttribute("aria-pressed", S.crmShow?"false":"true"); hb.textContent = S.crmShow ? "Ocultar CRM" : "Mostrar CRM";
-  $("crmUF").disabled = $("crmNum").disabled = !S.crmShow; if ($("rqeNum")) $("rqeNum").disabled = !S.crmShow;
+  $("crmUF").disabled = $("crmNum").disabled = !S.crmShow; document.querySelectorAll("#rqeList input, #rqeList button, #rqeAdd").forEach(el => el.disabled = !S.crmShow);
   document.querySelectorAll("[data-dots]").forEach(el=>el.disabled=!S.dotsOn);
   // campos de cada estilo: só os do estilo escolhido ficam ativos
   const ring = S.dotsStyle==="ring";
@@ -209,17 +230,35 @@ function parseCRM(raw){
 function applyCRM(raw){
   // se o texto colado já trouxer o RQE ("CRM/SP 123456 RQE 3545"), separa e preenche o campo RQE também
   const m = String(raw).match(/R\.?\s*Q\.?\s*E\.?[^\d]*([\d.\s]+)/i);
-  if (m) { raw = String(raw).slice(0, m.index); S.rqeNum = fmtRQE(m[1]); if ($("rqeNum")) $("rqeNum").value = S.rqeNum; }
+  if (m) { raw = String(raw).slice(0, m.index); if (!S.rqes.length) S.rqes.push({esp:"",num:""}); S.rqes[0].num = fmtRQE(m[1]); renderRQEs(); }
   const r = parseCRM(raw); if (r.uf) { S.crmUF = r.uf; $("crmUF").value = r.uf; }
   S.crmNum = r.num; $("crmNum").value = r.num; crmPrev(); save(); requestFonts().then(draw); }
 $("crmNum").addEventListener("paste", e => { const t = (e.clipboardData||window.clipboardData)?.getData("text"); if (!t) return; e.preventDefault(); applyCRM(t); });
 $("crmNum").addEventListener("change", e => applyCRM(e.target.value));
-/* RQE: ao colar ou sair do campo, fica só o número já com os pontos */
-function applyRQE(raw){ S.rqeNum = fmtRQE(raw); $("rqeNum").value = S.rqeNum; save(); requestFonts().then(draw); }
-// proteção: se o index.html for de uma versão sem o campo RQE, o resto do gerador continua funcionando
-if ($("rqeNum")) {
-$("rqeNum").addEventListener("paste", e => { const t = (e.clipboardData||window.clipboardData)?.getData("text"); if (!t) return; e.preventDefault(); applyRQE(t); });
-$("rqeNum").addEventListener("change", e => applyRQE(e.target.value));
+/* LISTA DE RQEs: cada linha tem especialidade (texto livre) + número (só dígitos) + botão de remover.
+   "+ Adicionar RQE" cria uma linha nova. Ao colar ou sair do campo de número, fica só o número contínuo. */
+function renderRQEs(){
+  const box = $("rqeList"); if (!box) return;
+  if (!Array.isArray(S.rqes) || !S.rqes.length) S.rqes = [{esp:"", num:""}];
+  box.innerHTML = S.rqes.map((r,i) => `<div class="row rqe-row">
+      <input type="text" data-i="${i}" data-f="esp" placeholder="Especialidade (opcional)" aria-label="Especialidade do RQE ${i+1}" style="flex:2">
+      <input type="text" data-i="${i}" data-f="num" inputmode="numeric" placeholder="RQE" aria-label="Número do RQE ${i+1}" style="flex:1">
+      <button class="seg" type="button" data-rm="${i}" aria-label="Remover RQE ${i+1}">×</button></div>`).join("");
+  box.querySelectorAll("input").forEach(el => el.value = S.rqes[+el.dataset.i][el.dataset.f] || "");   // value via JS: texto do usuário
+  syncDisabled();
+}
+function rqeChanged(){ save(); requestFonts().then(draw); }
+if ($("rqeList")) {
+  const box = $("rqeList");
+  box.addEventListener("input", e => { const el = e.target; if (!el.dataset.f) return; S.rqes[+el.dataset.i][el.dataset.f] = el.value; rqeChanged(); });
+  box.addEventListener("change", e => { const el = e.target; if (el.dataset.f !== "num") return; el.value = S.rqes[+el.dataset.i].num = fmtRQE(el.value); rqeChanged(); });
+  box.addEventListener("paste", e => { const el = e.target; if (el.dataset.f !== "num") return;
+    const t = (e.clipboardData||window.clipboardData)?.getData("text"); if (!t) return; e.preventDefault();
+    el.value = S.rqes[+el.dataset.i].num = fmtRQE(t); rqeChanged(); });
+  box.addEventListener("click", e => { const b = e.target.closest("[data-rm]"); if (!b) return;
+    S.rqes.splice(+b.dataset.rm, 1); renderRQEs(); rqeChanged(); });
+  $("rqeAdd").addEventListener("click", () => { S.rqes.push({esp:"", num:""}); renderRQEs(); rqeChanged();
+    const ins = box.querySelectorAll('input[data-f="esp"]'); ins[ins.length-1]?.focus(); });
 }
 $("fontSel").addEventListener("change", e => { S.font=e.target.value; save(); requestFonts().then(draw); });
 $("fontFile").addEventListener("change", async e => {
@@ -332,7 +371,7 @@ function layoutAt(W, H, k, placeFn, alignOverride, safe){
   const tWidths = tLines.map(l => textW(ctx,l,tTr));
   ctx.font = fontStr(S.dWeight, dSize); const dLines = hasD ? wrap(ctx, DD, wrapW, dTr) : [];
   const dWidths = dLines.map(l => textW(ctx,l,dTr));
-  ctx.font = fontStr(S.cWeight, cSize); const cLines = hasC ? (side ? [crmTxt] : wrap(ctx, crmTxt, wrapW, cTr)) : [];
+  ctx.font = fontStr(S.cWeight, cSize); const cLines = hasC ? (side ? [crmTxt.split("\n").join(" | ")] : wrap(ctx, crmTxt, wrapW, cTr)) : [];
   const cWidths = cLines.map(l => textW(ctx,l,cTr));
   const tW2 = tWidths.slice(); if (side) tW2[tW2.length-1] += S.cSide*k + cWidths[0];
   const contentW = Math.max(0, ...tW2, ...dWidths, ...(side?[]:cWidths));
@@ -606,6 +645,48 @@ async function deliver(blob, filename){
   setTimeout(()=>URL.revokeObjectURL(a.href), 60000);
   setStatus(`${filename} pronto (${(blob.size/1048576).toFixed(1)} MB).`, "ok");
 }
+/* HISTÓRICO: os últimos 5 letterings exportados ficam salvos no navegador (localStorage), com miniatura.
+   Cada exportação (MOV, ZIP ou PNG) grava uma cópia de todas as configurações. Se o mesmo lettering
+   (mesmo nome, descrição, CRM e RQE) for exportado de novo, a entrada antiga é substituída em vez de duplicar.
+   "Abrir" restaura tudo exatamente como estava. Fica só neste navegador/computador. */
+const HIST_KEY = "gerador-lettering-historico", HIST_MAX = 5;
+function histLoad(){ try { return JSON.parse(localStorage.getItem(HIST_KEY) || "[]"); } catch(e){ return []; } }
+function histSave(list){ try { localStorage.setItem(HIST_KEY, JSON.stringify(list)); } catch(e){} }
+function histThumb(){
+  const {W,H} = dims(); const c=document.createElement("canvas"); c.width=W; c.height=H;
+  renderFrame(c.getContext("2d"), W, H, S.dur-1e-6, layout(W,H));
+  const tw = 240, th = Math.round(tw*H/W); const t=document.createElement("canvas"); t.width=tw; t.height=th;
+  const x=t.getContext("2d"); x.fillStyle="#555"; x.fillRect(0,0,tw,th); x.drawImage(c,0,0,tw,th);
+  return t.toDataURL("image/jpeg", 0.7);
+}
+function histKey(o){ return [o.title, o.desc, o.crmUF, o.crmNum, JSON.stringify(o.rqes||[])].join("|"); }
+function addHistory(){
+  try {
+    const snap = JSON.parse(JSON.stringify(S));
+    const list = histLoad().filter(h => histKey(h.s) !== histKey(snap));
+    list.unshift({ s: snap, when: Date.now(), thumb: histThumb(), name: personName() || "Sem nome", res: S.res });
+    histSave(list.slice(0, HIST_MAX)); renderHistory();
+  } catch(e){ console.warn("histórico", e); }
+}
+function renderHistory(){
+  const box = $("history"); if (!box) return;
+  const list = histLoad();
+  if (!list.length){ box.innerHTML = '<p class="hint" style="margin:0">Nenhum lettering ainda. Cada exportação aparece aqui (até 5).</p>'; return; }
+  box.innerHTML = list.map((h,i) => {
+    const d = new Date(h.when); const quando = d.toLocaleDateString("pt-BR") + " " + d.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"});
+    return `<div class="hist-item"><img src="${h.thumb}" alt=""><div class="hist-info"><strong></strong><span>${quando} · ${h.res.replace("x","×")}</span></div>
+      <button class="seg" data-open="${i}">Abrir</button><button class="seg" data-del="${i}" aria-label="Remover do histórico">×</button></div>`;
+  }).join("");
+  box.querySelectorAll(".hist-info strong").forEach((el,i) => el.textContent = list[i].name);   // textContent: nome vem do usuário
+}
+if ($("history")) $("history").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return; const list = histLoad();
+  if (b.dataset.open !== undefined){ const h = list[+b.dataset.open]; if (!h) return;
+    for (const k of Object.keys(S)) delete S[k]; Object.assign(S, DEFAULTS, h.s);   // mantém o mesmo objeto S
+    EASE = parseEase(S.ease); toUI(); updateScrubMax(); save(); requestFonts().then(draw); setStatus(`Lettering "${h.name}" aberto.`, "ok"); }
+  if (b.dataset.del !== undefined){ list.splice(+b.dataset.del, 1); histSave(list); renderHistory(); }
+});
+
 let busy=false;
 function lock(v){ busy=v; ["btnMov","btnZip","btnPng"].forEach(id=>$(id).disabled=v || (id==="btnMov" && inArtifact())); }
 async function renderAll(onFrame){
@@ -618,17 +699,17 @@ async function renderAll(onFrame){
 $("btnMov").addEventListener("click", async () => { if (busy) return; lock(true); setStatus("Renderizando MOV…"); setProg(0);
   try { const frames=[]; let W0,H0;
     await renderAll((ctx,c,i,N,W,H)=>{ W0=W;H0=H; frames.push(encodeQtrle(ctx.getImageData(0,0,W,H).data,W,H)); });
-    await deliver(buildMov(frames,W0,H0,S.fps), baseName()+".mov");
+    await deliver(buildMov(frames,W0,H0,S.fps), baseName()+".mov"); addHistory();
   } catch(e){ console.error(e); setStatus("Falhou ao gerar o MOV: "+e.message, "warn"); } finally { lock(false); } });
 $("btnZip").addEventListener("click", async () => { if (busy) return; lock(true); setStatus("Renderizando sequência PNG…"); setProg(0);
   try { const files=[]; const bn=baseName();
     await renderAll(async (ctx,c,i)=>{ const b=await new Promise(r=>c.toBlob(r,"image/png")); files.push({name:`${bn}/${bn}_${String(i).padStart(4,"0")}.png`, data:new Uint8Array(await b.arrayBuffer())}); });
-    await deliver(buildZip(files), bn+"_png.zip");
+    await deliver(buildZip(files), bn+"_png.zip"); addHistory();
   } catch(e){ console.error(e); setStatus("Falhou ao gerar o ZIP: "+e.message, "warn"); } finally { lock(false); } });
 $("btnPng").addEventListener("click", async () => { if (busy) return; lock(true);
   try { await requestFonts(); const {W,H}=dims(); const c=document.createElement("canvas"); c.width=W; c.height=H;
     renderFrame(c.getContext("2d"),W,H,Math.min(curT,S.dur-1e-6),layout(W,H));
-    const b=await new Promise(r=>c.toBlob(r,"image/png")); await deliver(b, `${baseName()}_${Math.floor(curT*S.fps+1e-6)}.png`);
+    const b=await new Promise(r=>c.toBlob(r,"image/png")); await deliver(b, `${baseName()}_${Math.floor(curT*S.fps+1e-6)}.png`); addHistory();
   } finally { lock(false); } });
 
 // expõe para automação/testes
@@ -636,7 +717,7 @@ window.__lettering = { S, setState:o=>{ Object.assign(S,o); EASE=parseEase(S.eas
 
 /* INÍCIO: preenche os campos, desenha o último quadro (caixa completa) e redesenha quando a fonte terminar de carregar. */
 /* ---------------- init ---------------- */
-toUI(); lock(false);
+toUI(); lock(false); renderHistory();
 if (inArtifact()) setStatus("Aqui no Claude a exportação em MOV fica bloqueada. A sequência PNG funciona. Para MOV, abra a versão local ou do GitHub Pages.");
 requestFonts().then(draw); document.fonts.ready.then(draw);
 })();

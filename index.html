@@ -79,7 +79,10 @@ e Hospital Universitário dos Servidores do
 Estado - Unirio.</textarea></div>
         <div class="f full"><label for="crmNum">CRM</label>
           <div class="row"><select id="crmUF" aria-label="Estado do CRM" style="width:84px"></select><input id="crmNum" type="text" inputmode="numeric" placeholder="Número" style="flex:1"><button id="crmToggle" class="seg" type="button" aria-pressed="false">Ocultar CRM</button></div>
-          <div class="row" style="margin-top:6px"><label for="rqeNum" style="min-width:84px">RQE (opcional)</label><input id="rqeNum" type="text" inputmode="numeric" placeholder="Ex.: 3545" style="flex:1"></div>
+          <!-- RQEs: uma linha por RQE (especialidade + número). O JS monta as linhas em #rqeList. -->
+          <label style="margin-top:8px">RQE (opcional)</label>
+          <div id="rqeList" class="rqe-list"></div>
+          <button id="rqeAdd" class="seg" type="button" style="align-self:flex-start">+ Adicionar RQE</button>
           <span class="hint" id="crmPreview"></span></div>
         <div class="f check full"><input id="autoCase" type="checkbox"><label for="autoCase">Formatar automático</label></div>
         <div class="f check full"><input id="descCase" type="checkbox"><label for="descCase">Formatar Descrição</label></div>
@@ -207,6 +210,11 @@ Estado - Unirio.</textarea></div>
       </div>
     </details>
 
+    <!-- ÚLTIMOS LETTERINGS: os 5 últimos exportados, salvos neste navegador. Sempre visível no fim do painel. -->
+    <div class="history-wrap">
+      <h2 class="history-title">Últimos letterings</h2>
+      <div id="history"></div>
+    </div>
   </aside>
 </div>
 
